@@ -8,6 +8,7 @@ set(KRITA_RECORDERDOCKER_SOURCES
     recorder_export_config.cpp
     recorder_format.cpp
     recorder_writer.cpp
+    recorder_video_sink.cpp
     recorder_export.cpp
     recorder_snapshots_manager.cpp
     recorder_snapshots_scanner.cpp

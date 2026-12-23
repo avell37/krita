@@ -16,7 +16,17 @@
 #include <KoToolProxy.h>
 #include "kis_tool_proxy.h"
 #include <KisMainWindow.h>
+#include <KisView.h>
+#include <kundo2stack.h>
+#include <kis_config.h>
+#include "recorder_video_sink.h"
 
+#include <QProcess>
+#include <QFileInfo>
+#include <QDateTime>
+#include <QFile>
+
+#include <QSet>
 #include <QDir>
 #include <QDirIterator>
 #include <QElapsedTimer>
@@ -54,6 +64,24 @@ namespace
                                       fileName,
                                       RecorderFormatInfo::fileExtension(format));
     }
+}
+
+void RecorderCancelledFrames::add(int index)
+{
+    QMutexLocker lock(&mutex);
+    indices.insert(index);
+}
+
+bool RecorderCancelledFrames::contains(int index) const
+{
+    QMutexLocker lock(&mutex);
+    return indices.contains(index);
+}
+
+void RecorderCancelledFrames::clear()
+{
+    QMutexLocker lock(&mutex);
+    indices.clear();
 }
 
 bool ThreadCounter::set(int value)
@@ -267,8 +295,22 @@ public:
         }
     }
 
+    bool isCancelled() const
+    {
+        return settings->cancelledFrames && settings->cancelledFrames->contains(partIndex);
+    }
+
     bool writeFrame()
     {
+        // Video mode: the frame goes to the encoder, never to a separate file
+        if (settings->videoSink) {
+            if (!isCancelled()) {
+                settings->videoSink->push(partIndex,
+                                          RecorderVideoSink::fitToFrame(frame, settings->videoSink->frameSize()));
+            }
+            return true;
+        }
+
         if (!outputDir->exists() && !outputDir->mkpath(settings->outputDirectory))
             return false;
 
@@ -287,10 +329,20 @@ public:
             break;
         }
 
+        // The stroke this frame belongs to may have been undone while we were waiting for the thread
+        if (isCancelled()) {
+            return true;
+        }
+
         bool result = frame.save(filePath, RecorderFormatInfo::fileFormat(settings->format).data(), factor);
         if (!result) {
             QFile(filePath).remove(); // remove corrupted frame
             return false;
+        }
+
+        // ...or while the frame was being encoded
+        if (isCancelled()) {
+            QFile(filePath).remove();
         }
 
         return true;
@@ -390,6 +442,30 @@ public:
     bool captureTail = false;
     QRect oldRegion = QRect(-1, -1, -1, -1);
     bool destroyingWriters = false;
+
+    // Stroke-based capture: one frame is taken each time a command (stroke, filter, layer operation...) is
+    // finished, and frames of undone commands are dropped. commandFrames[i] holds the frames that were
+    // captured after the i-th command of the undo stack.
+    QPointer<KUndo2Stack> undoStack;
+    QVector<QVector<int>> commandFrames;
+    QVector<int> pendingFrames; // frames captured while the next command is still being drawn
+    int lastUndoIndex = 0;
+    QString videoPartFile;
+
+    bool videoAvailable() const
+    {
+#ifdef Q_OS_ANDROID
+        return false;
+#else
+        return strokeBasedCapture();
+#endif
+    }
+    QSharedPointer<RecorderCancelledFrames> cancelledFrames{new RecorderCancelledFrames};
+
+    bool strokeBasedCapture() const
+    {
+        return !settings.realTimeCaptureMode;
+    }
 
     int findLastIndex(const QString &directory)
     {
@@ -538,8 +614,12 @@ void RecorderWriterManager::setCanvas(QPointer<KisCanvas2> canvas)
         disconnect(proxy, SIGNAL(toolChanged(QString)), this, SLOT(onToolChanged(QString)));
         disconnect(kritaProxy, SIGNAL(toolPrimaryActionActivated(bool)), this, SLOT(onToolPrimaryActionActivated(bool)));
         disconnect(d->canvas->image(), SIGNAL(sigImageUpdated(QRect)), this, SLOT(onImageModified()));
+        if (d->undoStack) {
+            disconnect(d->undoStack, SIGNAL(indexChanged(int)), this, SLOT(onUndoIndexChanged(int)));
+        }
     }
 
+    d->undoStack = nullptr;
     d->canvas = canvas;
 
     if (d->canvas) {
@@ -552,6 +632,16 @@ void RecorderWriterManager::setCanvas(QPointer<KisCanvas2> canvas)
                 Qt::DirectConnection);
         connect(d->canvas->image(), SIGNAL(sigImageUpdated(QRect)), this, SLOT(onImageModified()),
                 Qt::DirectConnection); // because it spams
+
+        KisView *view = d->canvas->imageView();
+        KisDocument *document = view ? view->document() : nullptr;
+        d->undoStack = document ? document->undoStack() : nullptr;
+        if (d->undoStack) {
+            // Frames that exist for commands made before we started to listen are unknown
+            d->lastUndoIndex = d->undoStack->index();
+            d->commandFrames = QVector<QVector<int>>(d->lastUndoIndex);
+            connect(d->undoStack, SIGNAL(indexChanged(int)), this, SLOT(onUndoIndexChanged(int)));
+        }
     }
 
     if (restart) {
@@ -568,6 +658,7 @@ void RecorderWriterManager::setup(const RecorderWriterSettings &settings)
     }
 
     d->settings = settings;
+    d->settings.cancelledFrames = d->cancelledFrames;
     d->outputDir.setPath(settings.outputDirectory);
 
     d->partIndex = d->findLastIndex(d->settings.outputDirectory);
@@ -596,6 +687,9 @@ void RecorderWriterManager::start(bool toggleEnabled, bool restoreState)
 
     d->enabled = true;
     d->imageModified = false;
+    d->cancelledFrames->clear(); // frame indices may be reused after the tail frames are removed
+
+    openVideo();
 
     connect(&d->timer, SIGNAL (timeout()), this, SLOT (onTimer()));
     if (d->settings.realTimeCaptureMode) {
@@ -603,6 +697,10 @@ void RecorderWriterManager::start(bool toggleEnabled, bool restoreState)
     } else {
         d->interval = static_cast<int>(qMax(d->settings.captureInterval, .1) * 1000.0);
     }
+    if (d->settings.videoSink) {
+        d->interval = 100; // intermediate frames while a stroke is being drawn, for a smooth video
+    }
+    d->pendingFrames.clear();
     d->createWriters();
     d->timer.start(d->interval);
     if (toggleEnabled) {
@@ -636,6 +734,10 @@ bool RecorderWriterManager::stop(bool toggleEnabled, bool saveState)
         result = d->clearWriterPool();
     }
 
+    // All the writers are done, so the video can be finished. Parts are merged into the final video only on a
+    // real stop, not when the recorder is just restarted because of a canvas/settings change.
+    closeVideo(true);
+
     recorderThreads.setUsed(0);
     if (toggleEnabled) {
         Q_EMIT stopped();
@@ -650,35 +752,186 @@ void RecorderWriterManager::setEnabled(bool enabled = false)
 
 void RecorderWriterManager::onTimer()
 {
-    if ((!d->enabled && !d->captureTail) || !d->canvas || d->destroyingWriters) {
+    // In the stroke-based mode frames are taken when a command is finished (see onUndoIndexChanged);
+    // the timer is only needed to capture the tail frames when the recording stops.
+    if (d->strokeBasedCapture() && !d->captureTail) {
+        if (d->settings.videoSink && d->imageModified) {
+            captureFrame(false, &d->pendingFrames);
+        }
         return;
+    }
+
+    captureFrame(false, nullptr);
+}
+
+void RecorderWriterManager::onUndoIndexChanged(int index)
+{
+    if (index < d->lastUndoIndex) {
+        // Undo: the commands that were rolled back disappear from the recording
+        QVector<int> cancelled = d->pendingFrames;
+        d->pendingFrames.clear();
+        while (d->commandFrames.size() > index) {
+            cancelled += d->commandFrames.takeLast();
+        }
+        cancelFrames(cancelled);
+    } else {
+        if (index == d->lastUndoIndex && !d->commandFrames.isEmpty()) {
+            // The undo limit was reached: the oldest command was dropped from the stack. Its frames stay
+            // in the recording, we just stop tracking them.
+            d->commandFrames.removeFirst();
+        }
+        while (d->commandFrames.size() < index) {
+            d->commandFrames.append(QVector<int>());
+        }
+
+        // New command (or redo): take a frame of the resulting image
+        if (d->strokeBasedCapture() && d->timer.isActive() && !d->commandFrames.isEmpty()) {
+            QVector<int> frames;
+            captureFrame(true, &frames);
+            d->commandFrames.last() = d->pendingFrames + frames;
+            d->pendingFrames.clear();
+        }
+    }
+
+    d->lastUndoIndex = index;
+}
+
+void RecorderWriterManager::openVideo()
+{
+    d->settings.videoSink.reset();
+    d->videoPartFile.clear();
+
+#ifndef Q_OS_ANDROID
+    if (!d->videoAvailable() || !d->canvas) {
+        return;
+    }
+
+    const QString ffmpeg = RecorderVideoSink::findFFMpeg(exporterSettings.ffmpegPath);
+    if (ffmpeg.isEmpty()) {
+        warnResources << "Recorder: ffmpeg was not found, frames are saved as separate images";
+        return;
+    }
+
+    const int divider = 1 << d->settings.resolution;
+    const QSize source = d->canvas->image()->size() / divider;
+    const QSize frameSize = RecorderVideoSink::videoSizeFor(source, 1920);
+    const int delay = RecorderVideoSink::delayFramesFor(frameSize, KisConfig(true).undoStackLimit());
+
+    d->videoPartFile = d->outputDir.filePath(
+        QString("parts/part_%1.mp4").arg(QDateTime::currentDateTime().toString("yyyyMMdd-HHmmss-zzz")));
+
+    auto sink = QSharedPointer<RecorderVideoSink>::create();
+    constexpr int videoFps = 60;
+    if (!sink->open(ffmpeg, d->videoPartFile, frameSize, videoFps, delay)) {
+        warnResources << "Recorder:" << sink->errorString() << "- frames are saved as separate images";
+        d->videoPartFile.clear();
+        return;
+    }
+
+    d->settings.videoSink = sink;
+#endif
+}
+
+void RecorderWriterManager::closeVideo(bool mergeParts)
+{
+#ifndef Q_OS_ANDROID
+    if (!d->settings.videoSink) {
+        return;
+    }
+
+    const bool ok = d->settings.videoSink->finish();
+    if (!ok) {
+        warnResources << "Recorder:" << d->settings.videoSink->errorString();
+    }
+    d->settings.videoSink.reset();
+
+    if (!mergeParts) {
+        return;
+    }
+
+    // Join all the recorded parts into one video
+    QDir partsDir(d->outputDir.filePath("parts"));
+    const QStringList parts = partsDir.entryList({"part_*.mp4"}, QDir::Files, QDir::Name);
+    const QString finalFile = d->outputDir.filePath("timelapse.mp4");
+    if (parts.isEmpty()) {
+        return;
+    }
+
+    if (parts.size() == 1) {
+        QFile::remove(finalFile);
+        QFile::copy(partsDir.filePath(parts.first()), finalFile);
+        return;
+    }
+
+    const QString listFile = partsDir.filePath("concat.txt");
+    QFile list(listFile);
+    if (!list.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        return;
+    }
+    Q_FOREACH (const QString &part, parts) {
+        list.write(QString("file '%1'\n").arg(partsDir.filePath(part)).toUtf8());
+    }
+    list.close();
+
+    QProcess concat;
+    concat.setProgram(RecorderVideoSink::findFFMpeg(exporterSettings.ffmpegPath));
+    concat.setArguments({"-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0",
+                         "-i", listFile, "-c", "copy", finalFile});
+    concat.start();
+    if (!concat.waitForFinished(180000) || concat.exitCode() != 0) {
+        warnResources << "Recorder: unable to merge the video parts, they are kept in" << partsDir.path();
+    }
+    QFile::remove(listFile);
+#else
+    Q_UNUSED(mergeParts)
+#endif
+}
+
+void RecorderWriterManager::cancelFrames(const QVector<int> &frames)
+{
+    if (d->settings.videoSink) {
+        d->settings.videoSink->cancel(frames);
+    }
+
+    Q_FOREACH (int index, frames) {
+        d->cancelledFrames->add(index);
+        // A frame that is still in the writer queue is removed by the writer as soon as it is saved
+        d->outputDir.remove(QString("%1.%2").arg(index, 7, 10, QLatin1Char('0'))
+                                .arg(RecorderFormatInfo::fileExtension(d->settings.format)));
+    }
+}
+
+bool RecorderWriterManager::captureFrame(bool forced, QVector<int> *frames)
+{
+    if ((!d->enabled && !d->captureTail) || !d->canvas || d->destroyingWriters) {
+        return false;
     }
 
     // take snapshots only if main window is active
     // else some dialogs like filters may disappear when canvas->image()->lock() is called
     if (qobject_cast<KisMainWindow *>(QApplication::activeWindow()) == nullptr && !d->captureTail) {
-        return;
+        return false;
     }
 
     if ((!d->settings.recordIsolateLayerMode) &&
         (d->canvas->image()->isIsolatingLayer() || d->canvas->image()->isIsolatingGroup())) {
-        return;
+        return false;
     }
 
-    if (!d->imageModified && !d->captureTail)
-        return;
+    if (!forced && !d->imageModified && !d->captureTail)
+        return false;
 
     d->imageModified = false;
 
     if (!d->canStartCapture())
-        return;
+        return false;
 
     d->searchForFreeWriter();
 
     if (d->freeWriterId == -1)
     {
         Q_EMIT lowPerformanceWarning();
-        return;
+        return false;
     }
 
     d->writerPool[d->freeWriterId].inUse = true;
@@ -757,6 +1010,16 @@ void RecorderWriterManager::onTimer()
     RecorderImageCopyingJob *job =
         new RecorderImageCopyingJob(d->canvas->image()->projection(), copyArea, ++d->partIndex, rects);
 
+    if (frames) {
+        for (int i = 0; i < totalFrames; ++i) {
+            frames->append(d->partIndex + i);
+        }
+    }
+
+    if (d->settings.videoSink) {
+        d->settings.videoSink->expect(d->partIndex, totalFrames);
+    }
+
     connect(job,
             SIGNAL(sigImageCopyingDoneWithData(int, QVector<QRect>, KisPaintDeviceSP)),
             d->writerPool[d->freeWriterId].writer.data(),
@@ -771,6 +1034,7 @@ void RecorderWriterManager::onTimer()
     }
 
     d->captureTail = false;
+    return true;
 }
 
 void RecorderWriterManager::onCapturingDone(int workerId, bool success)
@@ -842,6 +1106,11 @@ void RecorderWriterManager::saveState()
     }
 
     saveRegion();
+
+    // A video can't be edited afterwards, so there are no tail frames in the video mode
+    if (d->settings.videoSink) {
+        return;
+    }
 
     // Capture some tail frames, but only if we're zoomed in, and if some frames were captured
     const QString filename = "tail";

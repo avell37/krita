@@ -13,12 +13,31 @@
 #include <QMutex>
 #include <QObject>
 #include <QPointer>
+#include <QSet>
+#include <QSharedPointer>
+#include <QVector>
 #include <kis_paint_device.h>
 
 struct RecorderExportSettings;
 class RecorderConfig;
 class KisCanvas2;
 class QDir;
+class RecorderVideoSink;
+
+// Set of frame indices that were cancelled by the user (undo). Shared between the manager (GUI thread)
+// and the writers (worker threads), so a frame that is still being encoded when the stroke is undone
+// is removed as soon as it is written.
+class RecorderCancelledFrames
+{
+public:
+    void add(int index);
+    bool contains(int index) const;
+    void clear();
+
+private:
+    mutable QMutex mutex;
+    QSet<int> indices;
+};
 
 struct RecorderWriterSettings
 {
@@ -31,6 +50,10 @@ struct RecorderWriterSettings
     bool recordIsolateLayerMode;
     bool realTimeCaptureMode;
     bool focusedRecord;
+    // Filled in by RecorderWriterManager, must stay the last member (the docker uses positional initialization)
+    QSharedPointer<RecorderCancelledFrames> cancelledFrames{};
+    // When set, frames are streamed into a video file instead of being saved as separate images
+    QSharedPointer<RecorderVideoSink> videoSink{};
 };
 
 // This class is used to provide mechanism ro sync the number of available
@@ -161,6 +184,7 @@ Q_SIGNALS:
 
 private Q_SLOTS:
     void onTimer();
+    void onUndoIndexChanged(int index);
     void onCapturingDone(int workerId, bool success);
     void onImageModified();
     void onToolChanged(const QString &toolId);
@@ -170,6 +194,13 @@ public:
     ThreadCounter recorderThreads{};
 
 private:
+    // Captures one frame (plus interpolation frames for focused recording). When `forced` is true the
+    // "image modified" flag is ignored. The indices of the produced frames are appended to `frames`.
+    bool captureFrame(bool forced, QVector<int> *frames);
+    void cancelFrames(const QVector<int> &frames);
+    void openVideo();
+    void closeVideo(bool mergeParts);
+
     class Private;
     Private *const d;
     const RecorderExportSettings &exporterSettings;

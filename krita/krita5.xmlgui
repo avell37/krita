@@ -400,6 +400,16 @@ xsi:schemaLocation="http://www.kde.org/standards/kxmlgui/1.0  http://www.kde.org
       <Separator/>
       <Action name="theme_menu"/>
       <Action name="style_menu"/>
+      <Action name="vik_theme_editor"/>
+      <Action name="vik_quick_menu_editor"/>
+      <Action name="vik_grayscale"/>
+      <Action name="vik_ruler_add"/>
+      <Action name="vik_ruler_visible"/>
+      <Action name="vik_ruler_clear"/>
+      <Action name="vik_mirror"/>
+      <Action name="vik_mirror_reset"/>
+      <Action name="vik_quickshape"/>
+      <Action name="vik_quickshape_delay"/>
       <Separator/>
       <!-- `Configure Shortcuts` was moved into main configuration menu -->
       <!-- <Action name="options_configure_keybinding"/> -->
@@ -455,6 +465,10 @@ xsi:schemaLocation="http://www.kde.org/standards/kxmlgui/1.0  http://www.kde.org
     <Action name="brushslider1"/>
     <Action name="brushslider2"/>
     <Action name="mirror_actions"/>
+    <Action name="vik_grayscale"/>
+    <Action name="vik_ruler_add"/>
+    <Action name="vik_mirror"/>
+    <Action name="vik_quickshape"/>
     <Action name="expanding_spacer_1"/>
     <Action name="select_layout"/>
     <Action name="workspaces"/>

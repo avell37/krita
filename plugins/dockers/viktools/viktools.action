@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ActionCollection version="2" name="VikTools">
+  <Actions category="VikTools">
+    <text>Мои инструменты</text>
+    <Action name="vik_grayscale">
+      <iconText>Ч/Б</iconText>
+      <text>Чёрно-белый просмотр</text>
+      <toolTip>Чёрно-белый просмотр (рисунок не меняется)</toolTip>
+      <shortcut>Ctrl+Alt+G</shortcut>
+      <icon></icon>
+      <whatsThis/>
+      <statusTip/>
+      <isCheckable>true</isCheckable>
+    </Action>
+    <Action name="vik_quick_menu">
+      <iconText>Quick Menu</iconText>
+      <text>Quick Menu</text>
+      <toolTip>Радиальное меню быстрого доступа</toolTip>
+      <shortcut>Alt+Q</shortcut>
+      <icon></icon>
+      <whatsThis/>
+      <statusTip/>
+      <isCheckable>false</isCheckable>
+    </Action>
+    <Action name="vik_quick_menu_editor">
+      <iconText>Настроить Quick Menu</iconText>
+      <text>Настроить Quick Menu…</text>
+      <toolTip>Настроить Quick Menu</toolTip>
+      <shortcut/>
+      <icon></icon>
+      <whatsThis/>
+      <statusTip/>
+      <isCheckable>false</isCheckable>
+    </Action>
+    <Action name="vik_theme_editor">
+      <iconText>Цвета интерфейса</iconText>
+      <text>Цвета интерфейса…</text>
+      <toolTip>Свои цвета интерфейса</toolTip>
+      <shortcut/>
+      <icon></icon>
+      <whatsThis/>
+      <statusTip/>
+      <isCheckable>false</isCheckable>
+    </Action>
+    <Action name="vik_ruler_add">
+      <iconText>Линейка +</iconText>
+      <text>Добавить линейку</text>
+      <toolTip>Добавить линейку</toolTip>
+      <shortcut></shortcut>
+      <icon></icon>
+      <whatsThis/>
+      <statusTip/>
+      <isCheckable>false</isCheckable>
+    </Action>
+    <Action name="vik_ruler_visible">
+      <iconText>Линейки</iconText>
+      <text>Показывать линейки</text>
+      <toolTip>Показывать линейки</toolTip>
+      <shortcut></shortcut>
+      <icon></icon>
+      <whatsThis/>
+      <statusTip/>
+      <isCheckable>true</isCheckable>
+    </Action>
+    <Action name="vik_ruler_clear">
+      <iconText>Убрать линейки</iconText>
+      <text>Убрать все линейки</text>
+      <toolTip>Убрать все линейки</toolTip>
+      <shortcut></shortcut>
+      <icon></icon>
+      <whatsThis/>
+      <statusTip/>
+      <isCheckable>false</isCheckable>
+    </Action>
+    <Action name="vik_mirror">
+      <iconText>Зеркало∠</iconText>
+      <text>Зеркало под углом</text>
+      <toolTip>Зеркало под углом</toolTip>
+      <shortcut></shortcut>
+      <icon></icon>
+      <whatsThis/>
+      <statusTip/>
+      <isCheckable>true</isCheckable>
+    </Action>
+    <Action name="vik_mirror_reset">
+      <iconText>Сброс оси</iconText>
+      <text>Сбросить ось зеркала</text>
+      <toolTip>Сбросить ось зеркала</toolTip>
+      <shortcut></shortcut>
+      <icon></icon>
+      <whatsThis/>
+      <statusTip/>
+      <isCheckable>false</isCheckable>
+    </Action>
+    <Action name="vik_quickshape">
+      <iconText>QuickShape</iconText>
+      <text>QuickShape</text>
+      <toolTip>QuickShape</toolTip>
+      <shortcut></shortcut>
+      <icon></icon>
+      <whatsThis/>
+      <statusTip/>
+      <isCheckable>true</isCheckable>
+    </Action>
+    <Action name="vik_quickshape_delay">
+      <iconText>Удержание</iconText>
+      <text>QuickShape: время удержания…</text>
+      <toolTip>QuickShape: время удержания…</toolTip>
+      <shortcut></shortcut>
+      <icon></icon>
+      <whatsThis/>
+      <statusTip/>
+      <isCheckable>false</isCheckable>
+    </Action>
+  </Actions>
+</ActionCollection>

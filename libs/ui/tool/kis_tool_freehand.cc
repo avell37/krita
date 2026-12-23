@@ -11,6 +11,8 @@
  */
 
 #include "kis_tool_freehand.h"
+#include <kis_coordinates_converter.h>
+#include <QApplication>
 #include <optional>
 #include <QPainter>
 #include <QRect>
@@ -567,6 +569,32 @@ void KisToolFreehand::slotDoResizeBrush(qreal newSize)
 QPointF KisToolFreehand::adjustPosition(const QPointF& point, const QPointF& strokeBegin)
 {
     KisCanvas2* c = static_cast<KisCanvas2*>(canvas());
+
+    // Personal rulers: a stroke that starts near a ruler follows its edge, others stay free
+    const QVariantList rulers = qApp->property("vikRulers").toList();
+    if (c && !rulers.isEmpty() && currentImage()) {
+        const QPointF begin = currentImage()->documentToPixel(strokeBegin);
+        const QTransform toWidget = c->coordinatesConverter()->imageToWidgetTransform();
+        qreal best = 35.0; // screen pixels
+        QLineF ruler;
+        Q_FOREACH (const QVariant &value, rulers) {
+            const QLineF line = value.toLineF();
+            const QLineF screen = toWidget.map(line);
+            const QPointF d = screen.p2() - screen.p1();
+            const QPointF p = toWidget.map(begin) - screen.p1();
+            const qreal distance = qAbs(d.x() * p.y() - d.y() * p.x()) / qMax(1e-6, screen.length());
+            if (distance < best) {
+                best = distance;
+                ruler = line;
+            }
+        }
+        if (!ruler.isNull()) {
+            const QPointF d = ruler.p2() - ruler.p1();
+            const QPointF p = currentImage()->documentToPixel(point) - ruler.p1();
+            return currentImage()->pixelToDocument(ruler.p1() + d * (QPointF::dotProduct(p, d) / QPointF::dotProduct(d, d)));
+        }
+    }
+
     if (!c || !c->paintingAssistantsDecoration()) {
         return point;
     }

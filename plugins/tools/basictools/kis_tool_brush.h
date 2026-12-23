@@ -56,6 +56,8 @@ public:
 
     QWidget * createOptionWidget() override;
 
+    void beginPrimaryAction(KoPointerEvent *event) override;
+
     int smoothnessQualityMin() const;
     int smoothnessQualityMax() const;
     qreal smoothnessFactor() const;
@@ -68,6 +70,10 @@ public:
 
     bool finishStabilizedCurve() const;
     bool stabilizeSensors() const;
+
+private:
+    // can paint a second, mirrored copy of the stroke (personal mirror axis at any angle)
+    class KisToolMultihandHelper *m_mirrorHelper {nullptr};
 
 protected:
     KConfigGroup m_configGroup; // only used in the multihand tool for now

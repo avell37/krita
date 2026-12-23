@@ -76,6 +76,9 @@ vec4 filterPureLinear8(sampler2D texture, vec2 texcoord)
 
 #endif /* HIGHQ_SCALING */
 
+// view-only black and white preview
+uniform int krGrayscale;
+
 void main() {
     vec4 col;
 
@@ -122,5 +125,8 @@ void main() {
 #else /* USE_OCIO */
     fragColor = col;
 #endif /* USE_OCIO */
+    if (krGrayscale != 0) {
+        fragColor.rgb = vec3(dot(fragColor.rgb, vec3(0.299, 0.587, 0.114)));
+    }
 
 }

@@ -28,7 +28,9 @@ KoDocumentInfo::KoDocumentInfo(QObject *parent) : QObject(parent)
 {
     m_aboutTags << "title" << "description" << "subject" << "abstract"
     << "keyword" << "initial-creator" << "editing-cycles" << "editing-time"
-    << "date" << "creation-date" << "language" << "license";
+    << "date" << "creation-date" << "language" << "license"
+    // personal tools: drawing timer (seconds) and the palette of this canvas
+    << "vik-drawing-time" << "vik-palette";
 
     m_authorTags << "creator" << "creator-first-name" << "creator-last-name" << "initial" << "author-title" << "position" << "company";
     m_contactTags << "email" << "telephone" << "telephone-work" << "fax" << "country" << "postal-code" << "city" << "street";

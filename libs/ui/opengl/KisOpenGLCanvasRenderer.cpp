@@ -34,6 +34,7 @@
 #include <QOpenGLFramebufferObject>
 #include <QOpenGLFramebufferObjectFormat>
 #include <QMessageBox>
+#include <QApplication>
 #include <QVector3D>
 #include <KoCompositeOpRegistry.h>
 #include <KoColorModelStandardIds.h>
@@ -785,6 +786,7 @@ void KisOpenGLCanvasRenderer::drawImage(const QRect &updateRect)
     KisCoordinatesConverter *converter = coordinatesConverter();
 
     d->displayShader->bind();
+    d->displayShader->setUniformValue("krGrayscale", qApp->property("vikGrayscale").toBool() ? 1 : 0);
 
     const QSizeF &widgetSize = d->pixelAlignedWidgetSize;
 

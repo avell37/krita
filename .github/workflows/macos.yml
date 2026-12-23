@@ -1,0 +1,106 @@
+# Builds this modified Krita for Apple Silicon Macs and publishes a .dmg.
+# Based on build-tools/ci-scripts/macos.yml of Krita (without KDE signing services).
+name: macOS dmg
+
+on:
+  push:
+    branches: [vik-features]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: macos-dmg
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-14
+    timeout-minutes: 350
+    env:
+      KDECI_BUILD_TYPE: Release
+      KDECI_CC_CACHE: ${{ github.workspace }}/../ccache
+      CCACHE_MAXSIZE: 3G
+      KDECI_CACHE_PATH: ${{ github.workspace }}/../artifacts
+      KDECI_GITLAB_SERVER: https://invent.kde.org/
+      KDECI_PACKAGE_PROJECT: teams/ci-artifacts/krita-macos
+      EXTERNALS_DOWNLOAD_DIR: ${{ github.workspace }}/../downloads
+      KDECI_REPO_METADATA_PATH: ${{ github.workspace }}/krita-deps-management/repo-metadata
+      MACOSX_DEPLOYMENT_TARGET: "12"
+      QMAKE_MACOSX_DEPLOYMENT_TARGET: "12"
+      CMAKE_TOOLCHAIN_FILE: ${{ github.workspace }}/krita-deps-management/tools/macos-toolchain-krita.cmake
+      # only for Apple Silicon: twice as fast as the universal build
+      KDECI_EXTRA_CMAKE_ARGS: -DHIDE_SAFE_ASSERTS=OFF -DBUILD_TESTING=OFF -DCMAKE_OSX_ARCHITECTURES=arm64
+      KDECI_COMPRESS_PACKAGES_ON_DOWNLOAD: "False"
+      KDECI_ONLY_BUILD: "True"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Restore compiler cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ github.workspace }}/../ccache
+          key: ccache-${{ github.run_id }}
+          restore-keys: ccache-
+
+      - name: Build Krita
+        run: |
+          set -eo pipefail
+          git clone --depth=1 https://invent.kde.org/packaging/krita-deps-management.git
+          git clone --depth=1 https://invent.kde.org/packaging/krita-ci-utilities.git krita-deps-management/ci-utilities
+          python3 -m venv venv --upgrade-deps
+          . venv/bin/activate
+          unset VIRTUAL_ENV
+          pip install -r krita-deps-management/requirements.txt
+          python3 -u krita-deps-management/tools/download-macos-tools.py
+          source _krita-tools/activate
+          python3 -u krita-deps-management/tools/replace-branch-in-seed-file.py krita-deps-management/latest/krita-deps.yml -p -o branch-corrected-deps.yml -d master
+          python3 -u krita-deps-management/tools/generate-deps-file.py -s branch-corrected-deps.yml -o .kde-ci.yml
+          python3 -u krita-deps-management/ci-utilities/run-ci-build.py --project krita --branch master --platform MacOS/Qt5/Shared --skip-publishing 2>&1 | tee build-krita.log
+
+      - name: Save compiler cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ github.workspace }}/../ccache
+          key: ccache-${{ github.run_id }}
+
+      - name: Make krita.app and dmg
+        run: |
+          set -eo pipefail
+          . venv/bin/activate
+          unset VIRTUAL_ENV
+          source _krita-tools/activate
+          python3 -u packaging/macos/macos-deploy.py --install-dir ./_install --output-dir "$PWD/_dmg" --krita-source ./ 2>&1 | tee build-app.log
+          # Apple Silicon runs only signed code; an ad-hoc signature needs no developer account
+          codesign --force --deep --sign - _dmg/krita.app
+          codesign --verify --deep --verbose=2 _dmg/krita.app
+          _dmg/krita.app/Contents/MacOS/krita --version 2>&1 | tee smoke.log
+          mkdir dmgroot
+          cp -R _dmg/krita.app dmgroot/
+          ln -s /Applications dmgroot/Applications
+          hdiutil create -volname "Krita Vik" -srcfolder dmgroot -fs HFS+ -format UDZO "Krita-Vik-macOS-arm64.dmg"
+
+      - name: Publish the dmg
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "mac-${{ github.run_number }}" Krita-Vik-macOS-arm64.dmg \
+            --target "${{ github.sha }}" --title "Krita Vik для Mac, сборка ${{ github.run_number }}" \
+            --notes "Модифицированная Krita (GPL-3.0) для Mac на Apple Silicon. Не подписана Apple: при первом запуске разрешите её в «Системные настройки → Конфиденциальность и безопасность». Исходный код — в этом репозитории."
+
+      # visible without signing in, so problems can be diagnosed
+      - name: Report errors
+        if: failure()
+        run: |
+          for f in build-krita.log build-app.log smoke.log; do
+            [ -f "$f" ] || continue
+            { grep -nE "error:|Error:|CMake Error|FAILED|Traceback|not found" "$f" | head -20; tail -n 25 "$f"; } \
+              | cut -c1-600 | awk -v f="$f" 'BEGIN{printf "::error title=%s::", f}{gsub(/%/,"%25"); printf "%s%%0A", $0}END{print ""}'
+          done

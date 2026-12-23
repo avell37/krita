@@ -1,0 +1,9 @@
+{
+    "Id": "Vik Tools Plugin",
+    "Type": "Service",
+    "X-KDE-Library": "kritaviktools",
+    "X-KDE-ServiceTypes": [
+        "Krita/ViewPlugin"
+    ],
+    "X-Krita-Version": "28"
+}

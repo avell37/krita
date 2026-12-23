@@ -8,6 +8,8 @@
  */
 
 #include "kis_tool_brush.h"
+#include <kis_tool_multihand_helper.h>
+#include <QApplication>
 #include <kis_icon.h>
 
 #include <QCheckBox>
@@ -59,6 +61,12 @@ KisToolBrush::KisToolBrush(KoCanvasBase * canvas)
 {
     setObjectName("tool_brush");
     setIsOpacityPresetMode(true);
+
+    m_mirrorHelper = new KisToolMultihandHelper(paintingInformationBuilder(), canvas->resourceManager(),
+                                                kundo2_i18n("Freehand Brush Stroke"));
+    m_mirrorHelper->setupTransformations({QTransform()});
+    resetHelper(m_mirrorHelper);
+    connect(m_mirrorHelper, SIGNAL(requestExplicitUpdateOutline()), SLOT(explicitUpdateOutline()));
 
     connect(this, SIGNAL(smoothingTypeChanged()), this, SLOT(resetCursorStyle()));
 
@@ -300,6 +308,25 @@ void KisToolBrush::setUseScalableDistance(bool value)
     smoothingOptions()->setUseScalableDistance(value);
 
     Q_EMIT useScalableDistanceChanged();
+}
+
+void KisToolBrush::beginPrimaryAction(KoPointerEvent *event)
+{
+    QVector<QTransform> transforms{QTransform()};
+    const QVariant mirror = qApp->property("vikMirror");
+    if (mirror.isValid()) {
+        const QLineF axis = mirror.toLineF();
+        QTransform reflect;
+        reflect.translate(axis.x1(), axis.y1());
+        reflect.rotate(-axis.angle());
+        reflect.scale(1, -1);
+        reflect.rotate(axis.angle());
+        reflect.translate(-axis.x1(), -axis.y1());
+        transforms << reflect;
+    }
+    m_mirrorHelper->setupTransformations(transforms);
+    qApp->setProperty("vikBrushStroke", true); // QuickShape only reacts to brush strokes
+    KisToolFreehand::beginPrimaryAction(event);
 }
 
 void KisToolBrush::resetCursorStyle()
