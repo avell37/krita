@@ -1,19 +1,168 @@
-# SPDX-FileCopyrightText: 2022 Nicolás Alvarez <nicolas.alvarez@gmail.com>
-# SPDX-License-Identifier: CC0-1.0
-
-PostInstallScripts:
-    krita-plugins: build-tools/ci-scripts/build-plugins.py
-
+Dependencies:
+- 'on':
+  - '@all'
+  require:
+    base/boost: master
+    base/brotli: master
+    base/eigen3: master
+    base/exiv2: master
+    base/expat: master
+    base/extra_cmake_modules: master
+    base/fftw3: master
+    base/fontconfig: master
+    base/freetype: master
+    base/fribidi: master
+    base/giflib: master
+    base/gsl: master
+    base/highway: master
+    base/icu: master
+    base/imath: master
+    base/immer: master
+    base/jpeg: master
+    base/jpegxl: master
+    base/json_c: master
+    base/karchive: master
+    base/kcompletion: master
+    base/kconfig: master
+    base/kcoreaddons: master
+    base/kguiaddons: master
+    base/ki18n: master
+    base/kimageformats: master
+    base/kitemmodels: master
+    base/kitemviews: master
+    base/kwidgetsaddons: master
+    base/kwindowsystem: master
+    base/lager: master
+    base/lcms2: master
+    base/mlt: master
+    base/mypaint: master
+    base/openexr: master
+    base/openjpeg: master
+    base/png: master
+    base/qt: master
+    base/quazip: master
+    base/seexpr: master
+    base/tiff: master
+    base/unibreak: master
+    base/webp: master
+    base/xsimd: master
+    base/zug: master
+    ffmpeg/ffmpeg: master
+    ffmpeg/flac: master
+    ffmpeg/lame: master
+    ffmpeg/libogg: master
+    ffmpeg/libtheora: master
+    ffmpeg/libvorbis: master
+    ffmpeg/openh264: master
+    ffmpeg/opus: master
+    ffmpeg/sdl2: master
+    ffmpeg/vpx: master
+    heif/libaom: master
+- 'on':
+  - Windows
+  require:
+    base/iconv: master
+- 'on':
+  - Windows
+  - MacOS
+  - Linux
+  require:
+    base/lzma: master
+- 'on':
+  - Windows
+  - MacOS
+  - Linux
+  require:
+    base/ocio: master
+- 'on':
+  - Windows
+  - MacOS
+  - Linux
+  - Android/x86_64
+  require:
+    base/libheif: master
+    heif/libde265: master
+    heif/libx265: master
+    heif/libx265_10bit: master
+    heif/libx265_12bit: master
+- 'on':
+  - Windows
+  - Linux
+  require:
+    ffmpeg/vpl: master
+- 'on':
+  - Windows
+  - MacOS
+  - Linux
+  require:
+    base/kdcraw: master
+    base/libraw: master
+- 'on':
+  - Windows
+  - MacOS
+  - Linux
+  require:
+    base/poppler: master
+    base/pyqt-builder: master
+    base/pyqt5: master
+    base/pyqt5-sip: master
+    base/python: master
+    base/sip: master
+- 'on':
+  - Android
+  require:
+    base/gettext: master
+    base/libintl-lite: master
+    base/libunwindstack-ndk: master
+    base/openssl: master
+    base/zlib: master
+- 'on':
+  - Windows
+  require:
+    base/dlfcn_win32: master
+    base/drmingw: master
+    base/googleangle: master
+    base/gperf: master
+    base/icoutils: master
+    base/zlib: master
+- 'on':
+  - Windows
+  - MacOS
+  require:
+    base/gettext: master
+    base/openssl: master
+    base/pkgconfig: master
+- 'on':
+  - Linux
+  - MacOS
+  require:
+    base/python-modules: master
+- 'on':
+  - Linux
+  require:
+    base/fcitx-qt: master
+    base/kcrash: master
+- 'on':
+  - Linux
+  require:
+    base/appimagetool: master
+    base/linuxdeployqt: master
+- 'on':
+  - MacOS
+  require:
+    base/zlib: master
 Options:
-    use-ccache: True
-    use-asan: False
-    run-gcovr: False
-    per-test-timeout: 4:00
-    cmake-options: '-DKRITA_ENABLE_PCH=OFF -DFOUNDATION_BUILD=ON'
-    tests-run-in-parallel: True
-    ccache-large-cache: True
-    run-cppcheck: True
-    cppcheck-ignore-files:
-        - libs/pigment/KoAlphaMaskApplicatorFactory.cpp
-    force-build-target: all
-    force-install-target: install
+  ccache-large-cache: true
+  cmake-options: -DKRITA_ENABLE_PCH=OFF -DFOUNDATION_BUILD=ON
+  cppcheck-ignore-files:
+  - libs/pigment/KoAlphaMaskApplicatorFactory.cpp
+  force-build-target: all
+  force-install-target: install
+  per-test-timeout: 240
+  run-cppcheck: true
+  run-gcovr: false
+  tests-run-in-parallel: true
+  use-asan: false
+  use-ccache: true
+PostInstallScripts:
+  krita-plugins: build-tools/ci-scripts/build-plugins.py
