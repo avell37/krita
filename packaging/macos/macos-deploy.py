@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import argparse
+import re
 import os
 import shutil
 import pathlib
@@ -367,8 +368,13 @@ def kritaDeploy(from_install: pathlib.Path, dst: pathlib.Path, source: pathlib.P
 
     # --- Krita version adjustments
     # os.environ['KRITACI_RELEASE_PACKAGE_NAMING'] = "ON"
-    kis_version_full = subprocess.run(['krita_version', '-v'],
-                                      capture_output=True, text=True, env=kisenv).stdout
+    try:
+        kis_version_full = subprocess.run(['krita_version', '-v'],
+                                          capture_output=True, text=True, env=kisenv).stdout
+    except OSError:
+        # cross-compiled binaries cannot run on the build machine
+        cmake_lists = krita_source_dir.joinpath('CMakeLists.txt').read_text()
+        kis_version_full = re.findall(r'set\(KRITA_VERSION_STRING "([^"]+)"', cmake_lists)[-1]  # last one is Qt5
     kis_version = kis_version_full.replace("-", " ").split()
 
 

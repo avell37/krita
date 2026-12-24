@@ -16,7 +16,8 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-26
+    # Apple Silicon runners are often unavailable, so cross-compile on Intel
+    runs-on: macos-15-intel
     timeout-minutes: 350
     env:
       KDECI_BUILD_TYPE: Release
@@ -30,7 +31,7 @@ jobs:
       MACOSX_DEPLOYMENT_TARGET: "12"
       QMAKE_MACOSX_DEPLOYMENT_TARGET: "12"
       CMAKE_TOOLCHAIN_FILE: ${{ github.workspace }}/krita-deps-management/tools/macos-toolchain-krita.cmake
-      # only for Apple Silicon: twice as fast as the universal build
+      # the result is for Apple Silicon only: twice as fast as the universal build
       KDECI_EXTRA_CMAKE_ARGS: -DHIDE_SAFE_ASSERTS=OFF -DBUILD_TESTING=OFF -DCMAKE_OSX_ARCHITECTURES=arm64
       KDECI_COMPRESS_PACKAGES_ON_DOWNLOAD: "False"
       KDECI_ONLY_BUILD: "True"
@@ -81,7 +82,8 @@ jobs:
           # Apple Silicon runs only signed code; an ad-hoc signature needs no developer account
           codesign --force --deep --sign - _dmg/krita.app
           codesign --verify --deep --verbose=2 _dmg/krita.app
-          _dmg/krita.app/Contents/MacOS/krita --version 2>&1 | tee smoke.log
+          lipo -archs _dmg/krita.app/Contents/MacOS/krita | tee smoke.log
+          grep -q arm64 smoke.log
           mkdir dmgroot
           cp -R _dmg/krita.app dmgroot/
           ln -s /Applications dmgroot/Applications
